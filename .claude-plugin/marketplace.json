@@ -1,0 +1,5 @@
+{
+  "name": "claude-glas",
+  "owner": { "name": "easycrashx-nex" },
+  "plugins": [{ "name": "glas", "source": "./" }]
+}
