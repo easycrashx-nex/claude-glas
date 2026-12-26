@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { lookOf } from '../hooks/look'
 import { timeOf, wordsOf } from '../hooks/working'
 
 const START = { cwd: '/', surface: 'desktop', isInteractive: true } as const
@@ -45,6 +46,10 @@ test('the look goes on at start, and /glas turns it off and on', async ($, on) =
   const again = await $.command.run(GLAS)
   expect(again.text).toBe('Glas ist an: Höhenlinien.')
   expect(calls).toEqual(['set', 'clear', 'set'])
+})
+
+test('the side areas take a code theme with a near-black ground', () => {
+  expect(lookOf('linien').colors?.codeTheme).toEqual({ dark: 'github-dark-high-contrast' })
 })
 
 test('a build that refuses the style still gets colors and scene', async ($, on) => {

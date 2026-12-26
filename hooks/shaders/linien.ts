@@ -98,8 +98,13 @@ const image = picture(p => {
   const tint = noise(x * 0.6 + 20, y * 0.6)
   // The app covers its sidebar by 74 % and blurs it hard, so thin lines vanish
   // there. Every third one runs as a broad band of light behind it.
-  const behind = 1 - smoothstep(225, 300, p.point.x)
-  const band = (1 - smoothstep(0.04, 0.32, abs(fract(level / 3) - 0.5))) * behind
+  const left = 1 - smoothstep(225, 300, p.point.x)
+  // The menu on the right is covered the same way. The message box sits in the
+  // middle of what is left between the two, which tells where the menu starts.
+  const edge = (composer.x + composer.z) * size.x - 288
+  const right = smoothstep(edge + 15, edge + 90, p.point.x) * smoothstep(150, 220, size.x - edge) * hasBox
+  const behind = max(left, right)
+  const band = (1 - smoothstep(0.04, 0.32, abs(fract(level / 3) - 0.5))) * (left + right * 1.3)
   const r = mix(0.031 + ink * mix(0.6, 0.46, tint) + band * 0.1 + behind * 0.06 + aura * 0.06, 0.93 - ink * 0.62 - band * 0.5 - aura * 0.5, light)
   const g = mix(0.035 + ink * 0.64 + band * 0.28 + behind * 0.15 + aura * 0.42, 0.93 - ink * 0.58 - band * 0.3 - aura * 0.28, light)
   const b = mix(0.047 + ink * 0.75 + band * 0.56 + behind * 0.32 + aura * 0.95, 0.95 - ink * mix(0.5, 0.36, tint) - band * 0.04, light)

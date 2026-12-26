@@ -17,6 +17,9 @@ export const isSceneName = (name: string): name is SceneName => Object.hasOwn(SC
 
 const { theme, problems } = makeColors({
   label: 'Glas',
+  // The app paints its side areas (changes, files, terminal) in the code theme's
+  // ground. This one's is #0a0c10, all but the lines' own black behind the chat.
+  codeTheme: { dark: 'github-dark-high-contrast' },
   roles: { accent: '#0071e3', danger: '#e0383e', success: '#2c9a4b', warning: '#c77700', pro: '#8944ab' },
   light: {
     gray: {
@@ -37,7 +40,8 @@ const { theme, problems } = makeColors({
         // The app's title bar is solid and takes this one: blue, as the sidebar.
         'surface-1': '#101c33',
         'surface-2': '#1d1f27',
-        'surface-3': '#20222a',
+        // Small menus are solid too: a dark blue near the title bar's.
+        'surface-3': '#142038',
         'text-primary': '#f5f5f7',
         'text-secondary': '#c6c6cc',
         'text-muted': '#a1a1aa',
