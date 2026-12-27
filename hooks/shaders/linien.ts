@@ -49,22 +49,28 @@ const wave: Buffer = buffer({ size: [1, 1], float: 32, filter: 'nearest' }, () =
   return vec4(max(begins, max(last.x - dt / 2.8, 0)), state.work, 0, 1)
 })
 
-const image = picture(p => {
-  const light = step(0.5, scene.sample(p.uv).g)
+// Everything soft is worked out small and stretched, and only the lines are drawn
+// sharp: at full sharpness all of this cost most of a frame. The height takes two
+// lanes, a coarse step and the rest, since one 16-bit lane would make lines wobble.
+const land = buffer({ scale: 0.25, float: 16, filter: 'nearest' }, p => {
   const x = p.point.x / 330 + time * 0.018
   const y = p.point.y / 330 - time * 0.011
   const drift = time * 0.03
-  const height = noise(x, y + drift) * 0.62 + noise(x * 2.1 + 7, y * 2.1 - drift) * 0.27 + noise(x * 4.3 + 3, y * 4.3 + drift) * 0.11
+  const plain = noise(x, y + drift) * 0.62 + noise(x * 2.1 + 7, y * 2.1 - drift) * 0.27 + noise(x * 4.3 + 3, y * 4.3 + drift) * 0.11
   const top = hill.at(vec2(0, 0))
   const ax = (p.point.x - top.x) / 180
   const ay = (p.point.y - top.y) / 180
   const near = exp((ax * ax + ay * ay) * -1) * top.z
   // Toward one height rather than added on, so a valley gets a hill too.
-  const level = mix(height, 1.05, near * 0.14) * 11
-  const away = abs(fract(level) - 0.5) / (fwidth(level) + 0.0001)
-  const line = 1 - smoothstep(0.5, 1.7, away)
-  const glow = 1 - smoothstep(0, 9, away)
-  const shine = smoothstep(0.25, 0.8, noise(x * 0.8 - drift * 2, y * 0.8 + 11))
+  const height = mix(plain, 1.05, near * 0.14)
+  const coarse = floor(height * 64) / 64
+  return vec4(coarse, height - coarse, noise(x * 0.8 - drift * 2, y * 0.8 + 11), noise(x * 0.6 + 20, y * 0.6))
+})
+
+// The lights: how strong the bands are, the glow behind the app's own panels,
+// the glow around the message box, and the wave of a sent message.
+const lights = buffer({ scale: 0.25, float: 16 }, p => {
+  const top = hill.at(vec2(0, 0))
 
   // The message box: how far outside it this point is, in points.
   const hasBox = step(0.01, composer.z - composer.x)
@@ -94,8 +100,6 @@ const image = picture(p => {
   const front = (off - (1 - sent.x) * 900) / 80
   const ring = exp(front * front * -1) * sent.x * hasBox * 0.5
 
-  const ink = min(line * mix(0.2, 0.95, shine) + glow * shine * 0.1 + (line * 0.8 + glow * 0.1) * ring, 1)
-  const tint = noise(x * 0.6 + 20, y * 0.6)
   // The app covers its sidebar by 74 % and blurs it hard, so thin lines vanish
   // there. Every third one runs as a broad band of light behind it.
   const left = 1 - smoothstep(225, 300, p.point.x)
@@ -103,12 +107,34 @@ const image = picture(p => {
   // middle of what is left between the two, which tells where the menu starts.
   const edge = (composer.x + composer.z) * size.x - 288
   const right = smoothstep(edge + 15, edge + 90, p.point.x) * smoothstep(150, 220, size.x - edge) * hasBox
-  const behind = max(left, right)
-  const band = (1 - smoothstep(0.04, 0.32, abs(fract(level / 3) - 0.5))) * (left + right * 1.3)
+  return vec4(left + right * 1.3, max(left, right), aura, ring)
+})
+
+const image = picture(p => {
+  const light = step(0.5, scene.sample(p.uv).g)
+  // Stretched by hand: the GPU's own filter rounds, which frays the lines.
+  const gx = p.uv.x * land.size.x - 0.5
+  const gy = p.uv.y * land.size.y - 0.5
+  const cx = floor(gx)
+  const cy = floor(gy)
+  const low = vec4(mix(land.at(vec2(cx, cy)), land.at(vec2(cx + 1, cy)), gx - cx))
+  const high = vec4(mix(land.at(vec2(cx, cy + 1)), land.at(vec2(cx + 1, cy + 1)), gx - cx))
+  const soft = vec4(mix(low, high, gy - cy))
+  const lit = lights.sample(p.uv)
+  const behind = lit.y
+  const aura = lit.z
+  const level = (soft.x + soft.y) * 11
+  const away = abs(fract(level) - 0.5) / (fwidth(level) + 0.0001)
+  const line = 1 - smoothstep(0.5, 1.7, away)
+  const glow = 1 - smoothstep(0, 9, away)
+  const shine = smoothstep(0.25, 0.8, soft.z)
+  const tint = soft.w
+  const ink = min(line * mix(0.2, 0.95, shine) + glow * shine * 0.1 + (line * 0.8 + glow * 0.1) * lit.w, 1)
+  const band = (1 - smoothstep(0.04, 0.32, abs(fract(level / 3) - 0.5))) * lit.x
   const r = mix(0.031 + ink * mix(0.6, 0.46, tint) + band * 0.1 + behind * 0.06 + aura * 0.06, 0.93 - ink * 0.62 - band * 0.5 - aura * 0.5, light)
   const g = mix(0.035 + ink * 0.64 + band * 0.28 + behind * 0.15 + aura * 0.42, 0.93 - ink * 0.58 - band * 0.3 - aura * 0.28, light)
   const b = mix(0.047 + ink * 0.75 + band * 0.56 + behind * 0.32 + aura * 0.95, 0.95 - ink * mix(0.5, 0.36, tint) - band * 0.04, light)
   return vec4(r, g, b, 1)
 })
 
-export default shader({ fps: 30, passes: [hill, wave, image] })
+export default shader({ fps: 30, passes: [hill, wave, land, lights, image] })

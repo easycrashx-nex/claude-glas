@@ -1,6 +1,6 @@
 {
   "name": "glas",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Glas-Look: fünf bewegte Hintergründe hinter Glas, mit /glas zum Umschalten",
   "types": "./types/index.d.ts"
 }
