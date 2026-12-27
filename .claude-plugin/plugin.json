@@ -1,6 +1,6 @@
 {
   "name": "glas",
-  "version": "0.7.0",
-  "description": "Glas-Look: fünf bewegte Hintergründe hinter Glas, dazu ein Seitenfenster mit Schritten und Dateien",
+  "version": "0.9.3",
+  "description": "Glas-Look: fünf bewegte Hintergründe hinter Glas, dazu ein Fertig-Signal, eine Leiste über dem Eingabefeld und ein Seitenfenster mit Schritten, Aufgaben, Dateien und Verbrauch",
   "types": "./types/index.d.ts"
 }

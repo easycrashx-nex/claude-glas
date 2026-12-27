@@ -1,10 +1,10 @@
 // Contour lines of a slowly shifting landscape. A soft hill follows the pointer,
 // and light gathers around the message box.
-import { abs, buffer, clamp, composer, dt, exp, floor, fract, fwidth, length, max, min, mix, picture, pointers, scene, shader, sin, size, smoothstep, step, time, values, vec2, vec4 } from 'claude-code/shader'
+import { abs, buffer, clamp, composer, dt, exp, first, floor, fract, fwidth, length, max, min, mix, picture, pointers, scene, shader, sin, size, smoothstep, step, time, values, vec2, vec4 } from 'claude-code/shader'
 import type { Buffer } from 'claude-code/shader'
 
-/** `work` is 1 while Claude's turn runs. */
-const state = values({ work: [0, 1] })
+/** `work` is 1 while Claude's turn runs, `done` once it answered, until the next. */
+const state = values({ work: [0, 1], done: [0, 1] })
 
 function hash(x: number, y: number): number {
   return fract(sin(x * 12.71 + y * 31.17) * 4375.85)
@@ -42,11 +42,13 @@ const hill: Buffer = buffer({ size: [1, 1], float: 32, filter: 'nearest' }, () =
 })
 
 // One texel: what is left of the wave a sent message starts, 1 to 0, and `work`
-// as it was, to see it begin.
+// as it was, to see it begin. Then the same two for an answer and `done`. A chat
+// that is opened after its answer starts without a wave.
 const wave: Buffer = buffer({ size: [1, 1], float: 32, filter: 'nearest' }, () => {
   const last = wave.at(vec2(0, 0))
   const begins = step(0.5, state.work) * (1 - step(0.5, last.y))
-  return vec4(max(begins, max(last.x - dt / 2.8, 0)), state.work, 0, 1)
+  const ends = first ? 0 : step(0.5, state.done) * (1 - step(0.5, last.w))
+  return vec4(max(begins, max(last.x - dt / 2.8, 0)), state.work, max(ends, max(last.z - dt / 3.6, 0)), state.done)
 })
 
 // Everything soft is worked out small and stretched, and only the lines are drawn
@@ -73,7 +75,13 @@ const lights = buffer({ scale: 0.25, float: 16 }, p => {
   const top = hill.at(vec2(0, 0))
 
   // The message box: how far outside it this point is, in points.
-  const hasBox = step(0.01, composer.z - composer.x)
+  // The app names the first grey box above the prompt, and that can be a small
+  // button in a card. Only one that fills most of the chat's width counts: the
+  // chat starts after the sidebar and has the box in its middle, so it ends at `edge`.
+  const edge = (composer.x + composer.z) * size.x - 288
+  const boxWide = (composer.z - composer.x) * size.x
+  const room = max((edge - 288) * 0.7, 1)
+  const hasBox = step(0.01, composer.z - composer.x) * step(min(room, 400), boxWide)
   const halfWide = (composer.z - composer.x) * size.x * 0.5 + 0.001
   const halfHigh = (composer.w - composer.y) * size.y * 0.5 + 0.001
   const bx = p.point.x - (composer.x + composer.z) * size.x * 0.5
@@ -93,10 +101,17 @@ const lights = buffer({ scale: 0.25, float: 16 }, p => {
   const close = exp(length(vec2(hx, hy)) / -70) * top.z
   const reach = (p.point.x - top.x) / 120
   const touch = exp(reach * reach * -1) * close * (0.26 + top.w * 0.3)
-  const aura = rim * min(0.08 + runner * 0.42 + touch, 0.6)
+
+  // Answered: light sinks through the lines and comes to rest at the message box.
+  const sent = wave.at(vec2(0, 0))
+  const gone = 1 - sent.z
+  const boxTop = composer.w * size.y
+  const sink = (p.point.y - mix(size.y + 200, boxTop, smoothstep(0, 0.8, gone))) / 120
+  const falls = exp(sink * sink * -1) * smoothstep(0, 0.35, sent.z) * hasBox * 1.1
+  const rests = smoothstep(0.55, 0.78, gone) * smoothstep(0, 0.22, sent.z)
+  const aura = rim * min(0.08 + runner * 0.42 + touch + rests * 0.3, 0.6)
 
   // Sent: a soft ring leaves the box and lights the lines it crosses.
-  const sent = wave.at(vec2(0, 0))
   const front = (off - (1 - sent.x) * 900) / 80
   const ring = exp(front * front * -1) * sent.x * hasBox * 0.5
 
@@ -105,9 +120,9 @@ const lights = buffer({ scale: 0.25, float: 16 }, p => {
   const left = 1 - smoothstep(225, 300, p.point.x)
   // The menu on the right is covered the same way. The message box sits in the
   // middle of what is left between the two, which tells where the menu starts.
-  const edge = (composer.x + composer.z) * size.x - 288
-  const right = smoothstep(edge + 15, edge + 90, p.point.x) * smoothstep(150, 220, size.x - edge) * hasBox
-  return vec4(left + right * 1.3, max(left, right), aura, ring)
+  const isWhole = step(min(room, 800), boxWide)
+  const right = smoothstep(edge + 15, edge + 90, p.point.x) * smoothstep(150, 220, size.x - edge) * hasBox * isWhole
+  return vec4(left + right * 1.3, max(left, right), aura, max(ring, falls))
 })
 
 const image = picture(p => {

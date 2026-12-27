@@ -2,6 +2,7 @@ import type { ThemeBackdropGlass, ThemeSetArgs, ThemeStyle } from 'claude-code'
 
 import type { SceneName } from '../types'
 import { makeColors } from './make-colors.js'
+import { SOUND } from './sound'
 
 // Thin lines need clear glass, broad shapes a softer one. The tint is the
 // lines' own ground: the veil over the text column would glow in any other color.
@@ -87,4 +88,5 @@ export const lookOf = (scene: SceneName): ThemeSetArgs => ({
   colors: theme,
   backdrop: { scene, glass: SCENES[scene].glass },
   style: STYLE,
+  sound: SOUND,
 })

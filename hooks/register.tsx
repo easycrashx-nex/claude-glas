@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { SceneName } from '../types'
+import { registerBand } from './band'
 import { SCENES, blocker, isSceneName, lookOf } from './look'
 import { beginSteps, endSteps, registerPane, reopenPane, togglePane } from './pane'
 import { RING, RING_SIZE } from './ring'
@@ -13,15 +14,22 @@ const sceneName = atom({ plugin: 'glas', key: 'sceneName' } as const, 'linien' a
 const startedAt = atom({ plugin: 'glas', key: 'startedAt' } as const, null)
 const seconds = atom({ plugin: 'glas', key: 'seconds' } as const, 0)
 
+const isAnswered = atom({ plugin: 'glas', key: 'isAnswered' } as const, false)
+
 const NAMES = Object.keys(SCENES).join(', ')
 
 async function putOn($: EngineInterface) {
-  const { style, ...base } = lookOf(await read($, sceneName))
+  const { style, sound, ...base } = lookOf(await read($, sceneName))
 
+  // A build that takes no `sound` or no `style` refuses the whole set.
+  try {
+    return await $.theme.set({ ...base, style, sound })
+  } catch (error) {
+    $.ui.log(`glas: sound refused, ${String(error)}`)
+  }
   try {
     return await $.theme.set({ ...base, style })
   } catch (error) {
-    // A build that takes no `style` refuses the whole set.
     $.ui.log(`glas: style refused, ${String(error)}`)
 
     return await $.theme.set(base)
@@ -44,6 +52,7 @@ function count($: EngineInterface) {
 
 export const register: Register = (on, options) => {
   registerPane(on, options)
+  registerBand(on, options)
   const agents = new Set<string>()
 
   on('session.start', async ($, e, next) => {
@@ -106,7 +115,7 @@ export const register: Register = (on, options) => {
     switch (scene) {
       case 'linien':
         return (
-          <Shader module="./shaders/linien.ts" values={{ work: (await read($, startedAt)) === null ? 0 : 1 }}>
+          <Shader module="./shaders/linien.ts" values={{ work: (await read($, startedAt)) === null ? 0 : 1, done: (await read($, isAnswered)) ? 1 : 0 }}>
             {ground}
           </Shader>
         )
@@ -129,6 +138,7 @@ export const register: Register = (on, options) => {
     }
     const now = await $.clock.now()
     await update($, startedAt, () => now)
+    await update($, isAnswered, () => false)
     await update($, seconds, () => 0)
     count($)
     await beginSteps($)
@@ -141,6 +151,7 @@ export const register: Register = (on, options) => {
       tick?.cancel()
       tick = undefined
       await update($, startedAt, () => null)
+      await update($, isAnswered, () => e.reason === 'answer')
       await endSteps($, e.reason === 'answer')
     }
 
