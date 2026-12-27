@@ -3,6 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { SceneName } from '../types'
 import { SCENES, blocker, isSceneName, lookOf } from './look'
+import { beginSteps, endSteps, registerPane, reopenPane, togglePane } from './pane'
 import { RING, RING_SIZE } from './ring'
 import { GROUND } from './scene'
 import { timeOf, wordsOf } from './working'
@@ -41,14 +42,15 @@ function count($: EngineInterface) {
   })
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  registerPane(on, options)
   const agents = new Set<string>()
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'glas',
-      description: `Glas-Look aus/an oder Hintergrund wechseln: ${NAMES}`,
-      argumentHint: '[linien|wasser|chrom|neon|nebel]',
+      description: `Glas-Look aus/an, Seitenfenster (seite) oder Hintergrund wechseln: ${NAMES}`,
+      argumentHint: '[seite|linien|wasser|chrom|neon|nebel]',
     })
 
     if (blocker !== undefined) {
@@ -61,6 +63,7 @@ export const register: Register = on => {
     if ((await read($, startedAt)) !== null) {
       count($)
     }
+    await reopenPane($)
 
     return next(e)
   })
@@ -68,6 +71,9 @@ export const register: Register = on => {
   on('command.run', { command: 'glas' }, async ($, e) => {
     const asked = e.args.trim().toLowerCase()
 
+    if (asked === 'seite') {
+      return { text: await togglePane($) }
+    }
     if (asked === '' && (await read($, isOn))) {
       await update($, isOn, () => false)
       await $.theme.clear()
@@ -76,7 +82,7 @@ export const register: Register = on => {
     }
     if (asked !== '') {
       if (!isSceneName(asked)) {
-        return { text: `„${asked}“ gibt es nicht. Zur Auswahl: ${NAMES}.` }
+        return { text: `„${asked}“ gibt es nicht. Zur Auswahl: seite, ${NAMES}.` }
       }
       await update($, sceneName, () => asked)
     }
@@ -125,6 +131,7 @@ export const register: Register = on => {
     await update($, startedAt, () => now)
     await update($, seconds, () => 0)
     count($)
+    await beginSteps($)
 
     return next(e)
   })
@@ -134,6 +141,7 @@ export const register: Register = on => {
       tick?.cancel()
       tick = undefined
       await update($, startedAt, () => null)
+      await endSteps($, e.reason === 'answer')
     }
 
     return next(e)

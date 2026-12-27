@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { filesAfter, nameOf, stepsAfter } from '../hooks/board'
 import { lookOf } from '../hooks/look'
 import { timeOf, wordsOf } from '../hooks/working'
 
@@ -212,4 +213,115 @@ test('words and time read well', () => {
   expect(wordsOf({ ...props, word: 'Creating notes.md', mode: 'tool-use' })).toBe('Creating notes.md…')
   expect(wordsOf({ ...props, message: 'Compacting' })).toBe('Compacting…')
   expect([0, 59, 60, 3599, 3720].map(timeOf)).toEqual(['0s', '59s', '1m 00s', '59m 59s', '1h 02m'])
+})
+
+const PANE = {
+  plugin: 'glas',
+  component: 'Pane',
+  requestId: 'glas',
+  props: { title: 'Glas', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
+  surface: 'desktop',
+} as const
+const USAGE = { startedAt: 0, context: { window: 200_000, tokens: 76_000, percent: 38 }, rateLimits: [] }
+
+test('the list follows each way the plan tool changes it', () => {
+  const plan = stepsAfter([], {
+    items: [
+      { content: 'a', status: 'in_progress' },
+      { content: 'b', status: 'pending' },
+      { content: 'c', status: 'pending' },
+    ],
+  })
+  const states = (list: typeof plan) => list.map(step => step.status[0]).join('')
+
+  expect(states(plan)).toBe('ipp')
+  expect(states(stepsAfter(plan, { advance: true }))).toBe('cip')
+  expect(states(stepsAfter(plan, { done: [1], start: 3 }))).toBe('cpi')
+  expect(states(stepsAfter(plan, { start: 2 }))).toBe('pip')
+  expect(states(stepsAfter(stepsAfter(plan, { done: [2] }), { advance: true }))).toBe('cci')
+})
+
+test('edits of one file add up, and a new file counts its lines', () => {
+  const once = filesAfter([], 'C:\\a\\look.ts', [{ lines: [' x', '-y', '+z', '+z'] }])
+  const both = filesAfter(once, 'C:\\a\\new.ts', [], 'one\ntwo\n')
+  const again = filesAfter(both, 'C:\\a\\look.ts', [{ lines: ['+q'] }])
+
+  expect(again).toEqual([
+    { path: 'C:\\a\\look.ts', added: 3, removed: 1 },
+    { path: 'C:\\a\\new.ts', added: 2, removed: 0 },
+  ])
+  expect(nameOf('C:\\a\\look.ts')).toBe('look.ts')
+})
+
+test('/glas seite opens the window, closes it, and a reload keeps it as it was', async ($, on) => {
+  const calls: string[] = []
+  on('command.register', () => ({ value: { command: 'glas' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('theme.set', () => ({ value: { isDrawn: true, requestId: 'backdrop' } }))
+  on('session.usage', () => ({ value: USAGE }))
+  on('ui.open', () => {
+    calls.push('open')
+
+    return { value: { isPlaced: true } }
+  })
+  on('ui.close', () => {
+    calls.push('close')
+
+    return { value: undefined }
+  })
+
+  await $.session.start(START)
+  expect(calls).toEqual([])
+  expect((await $.command.run({ ...GLAS, args: 'seite' })).text).toMatch(/offen/)
+  // A reload brings an open window back.
+  await $.session.start(START)
+  expect((await $.command.run({ ...GLAS, args: 'seite' })).text).toMatch(/zu/)
+  await $.session.start(START)
+  expect(calls).toEqual(['open', 'open', 'close'])
+})
+
+test('the window shows the step, the files and the room left', async ($, on) => {
+  mock.clock(on, { now: 5_000 })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('session.usage', () => ({ value: USAGE }))
+  on('tool.call', (_, e) =>
+    e.tool === 'Edit'
+      ? { result: { filePath: 'C:\\a\\look.ts', structuredPatch: [{ lines: ['+a', '+b', '-c'] }] } }
+      : e.tool === 'Write'
+        ? { deny: 'nein' }
+        : { result: {} },
+  )
+  const ui = await $.ui.mount(PANE)
+  const has = async (text: string) => (await ui.find({ type: 'Text', text })) !== undefined
+
+  expect(await has('Wartet auf dich')).toBe(true)
+  expect(await has('Noch keine')).toBe(true)
+  expect(await has('Schritte')).toBe(false)
+
+  await $.turn.start({ text: 'los', turnId: 'a' })
+  expect(await has('Arbeitet')).toBe(true)
+  const items = [
+    { content: 'Lesen', status: 'in_progress' },
+    { content: 'Testen', status: 'pending' },
+  ]
+  await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', items })
+  expect(await has('0 von 2')).toBe(true)
+  await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', advance: true })
+  expect(await has('1 von 2')).toBe(true)
+  await $.tool.call({ tool: 'Edit', file_path: 'C:\\a\\look.ts', old_string: 'c', new_string: 'a' })
+  await $.tool.call({ tool: 'Write', file_path: 'C:\\a\\nie.ts', content: 'x' })
+  expect(await has('look.ts')).toBe(true)
+  expect(await has('+2 −1')).toBe(true)
+  expect(await has('nie.ts')).toBe(false)
+  expect(await has('38 %')).toBe(true)
+
+  await $.turn.complete({ answer: '', durationMs: 0, isAborted: false, reason: 'answer', turnId: 'a' })
+  expect(await has('2 von 2')).toBe(true)
+  expect(await has('Wartet auf dich')).toBe(true)
+  // The next task starts without the finished list, and keeps the files.
+  await $.turn.start({ text: 'weiter', turnId: 'b' })
+  expect(await has('Schritte')).toBe(false)
+  expect(await has('look.ts')).toBe(true)
+  await ui.unmount()
 })
